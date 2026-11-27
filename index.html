@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Generador WLP de remolques</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  /* Layout: una columna de herramienta, dos tarjetas de trabajo apiladas con pestañas arriba */
+  :root {
+    --bg: #f3f5f8; --surface: #ffffff; --sunken: #eef1f5; --fg: #1a2230; --muted: #5d6879;
+    --line: #d9dee6; --accent: #1d5fd1; --accent-fg: #ffffff; --ok: #1f7a4d; --warn: #9a5b00; --err: #c0392b;
+    --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+    --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    --f-mono: "IBM Plex Mono", Consolas, ui-monospace, monospace;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: #12161d; --surface: #1a2029; --sunken: #141922; --fg: #e4e8ee; --muted: #97a2b2;
+    --line: #2b3340; --accent: #5b93f5; --accent-fg: #0d1420; --ok: #4cc38a; --warn: #e3a547; --err: #ff7a6b; color-scheme: dark; } }
+  :root[data-theme="dark"] {
+    --bg: #12161d; --surface: #1a2029; --sunken: #141922; --fg: #e4e8ee; --muted: #97a2b2;
+    --line: #2b3340; --accent: #5b93f5; --accent-fg: #0d1420; --ok: #4cc38a; --warn: #e3a547; --err: #ff7a6b; color-scheme: dark; }
+
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--fg); font: 15px/1.5 var(--f-body); }
+  .wrap { max-width: 920px; margin: 0 auto; padding-block: 28px 64px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  header h1 { font: 600 26px/1.2 var(--f-display); margin: 0 0 6px; text-wrap: balance; }
+  header p { margin: 0; color: var(--muted); max-width: 62ch; }
+
+  .tabs { display: flex; gap: 4px; margin: 24px 0 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .tab { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font: 500 15px var(--f-body);
+    padding: 10px 14px; cursor: pointer; margin-bottom: -1px; }
+  .tab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+  .tab:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .panel { display: grid; gap: 16px; margin-top: 20px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px; display: grid; gap: 12px; min-width: 0; }
+  .card h2 { font: 600 16px var(--f-display); margin: 0; display: flex; gap: 10px; align-items: baseline; }
+  .step { font: 500 12px var(--f-mono); color: var(--muted); letter-spacing: .04em; }
+  .hint { font-size: 13px; color: var(--muted); margin: 0; }
+
+  textarea { width: 100%; min-height: 170px; resize: vertical; font: 13px/1.6 var(--f-mono); padding: 10px;
+    border: 1px solid var(--line); border-radius: 6px; background: var(--sunken); color: var(--fg); }
+  input[type=text] { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--sunken); color: var(--fg); font: inherit; margin-top: 4px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 16px; }
+  label.f { font-size: 13px; color: var(--muted); }
+  .check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+
+  .filebtn { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px dashed var(--line); border-radius: 6px;
+    background: var(--sunken); cursor: pointer; font-size: 14px; }
+  .filebtn:hover { border-color: var(--accent); }
+  .filebtn input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .filebtn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+
+  button.primary { background: var(--accent); color: var(--accent-fg); border: 0; border-radius: 6px; padding: 10px 18px; font: 600 15px var(--f-body); cursor: pointer; }
+  button.primary:disabled { opacity: .4; cursor: not-allowed; }
+  button.ghost { background: none; border: 1px solid var(--line); color: var(--fg); border-radius: 6px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+
+  .status { font-size: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .pill { font: 500 12px var(--f-mono); padding: 2px 8px; border-radius: 99px; border: 1px solid currentColor; }
+  .pill.ok { color: var(--ok); } .pill.err { color: var(--err); } .pill.warn { color: var(--warn); } .pill.muted { color: var(--muted); }
+
+  .tablewrap { max-height: 380px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { position: sticky; top: 0; background: var(--sunken); text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; letter-spacing: .03em; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td.mono { font-family: var(--f-mono); }
+  td.num { font-variant-numeric: tabular-nums; color: var(--muted); }
+  tr.example td { color: var(--muted); font-style: italic; }
+  .bad { color: var(--err); }
+  .msg { font-size: 14px; margin: 0; }
+  .msg.err { color: var(--err); } .msg.ok { color: var(--ok); }
+  ol.how { margin: 0; padding-left: 20px; color: var(--muted); font-size: 14px; display: grid; gap: 4px; }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Generador WLP de remolques</h1>
+    <p>Armá el archivo para importar remolques en Wialon a partir de un bloc de notas o un Excel, o sacá a Excel los remolques de un WLP exportado.</p>
+  </header>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-crear" aria-selected="true" aria-controls="p-crear">Crear WLP</button>
+    <button class="tab" role="tab" id="tab-excel" aria-selected="false" aria-controls="p-excel">WLP a Excel</button>
+  </div>
+
+  <!-- ===== Crear WLP ===== -->
+  <section class="panel" id="p-crear" role="tabpanel" aria-labelledby="tab-crear">
+    <div class="card">
+      <h2><span class="step">PASO 1</span>Datos de los remolques</h2>
+      <div class="row">
+        <label class="filebtn">Subir .txt, .csv o Excel<input type="file" id="file" accept=".txt,.csv,.tsv,.xlsx,.xls"></label>
+        <span class="hint">o pegá abajo, una línea por remolque</span>
+      </div>
+      <textarea id="input" spellcheck="false" placeholder="97	0000000000000a01&#10;98	0000000000000a02"></textarea>
+      <p class="hint">Columna 1: número o nombre. Columna 2: key (16 caracteres). Sirve con tab, espacio, coma o punto y coma. Si el archivo tiene títulos arriba, se saltean solos.</p>
+    </div>
+
+    <div class="card">
+      <h2><span class="step">PASO 2</span>Datos fijos <span class="hint">(opcional, se aplican a todos)</span></h2>
+      <div class="grid">
+        <label class="f" for="prefix">Prefijo del nombre<input type="text" id="prefix" placeholder="ej: Remolque "></label>
+        <label class="f" for="cc">Centro de Costo<input type="text" id="cc"></label>
+        <label class="f" for="pa">P/A<input type="text" id="pa"></label>
+        <label class="f" for="area">Área de Negocio<input type="text" id="area"></label>
+      </div>
+      <label class="check"><input type="checkbox" id="tarjeta" checked> Poner el número también en "Tarjeta"</label>
+    </div>
+
+    <div class="card">
+      <h2><span class="step">PASO 3</span>Revisar y descargar</h2>
+      <div class="status" id="summary"></div>
+      <div class="tablewrap"><table id="preview"></table></div>
+      <div class="row">
+        <button class="primary" id="dl" disabled>Descargar archivo</button>
+        <span class="hint" id="fname"></span>
+      </div>
+      <p class="msg" id="dlmsg" role="status"></p>
+      <ol class="how">
+        <li>Se descarga el archivo <b>.wlp</b>.</li>
+        <li>En Wialon: Herramientas → Importar/Exportar → Importar desde archivo.</li>
+        <li>Elegí el .wlp, marcá <b>Remolques</b> e importá sobre el recurso que corresponda.</li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ===== WLP a Excel ===== -->
+  <section class="panel" id="p-excel" role="tabpanel" aria-labelledby="tab-excel" hidden>
+    <div class="card">
+      <h2><span class="step">PASO 1</span>Subí el WLP exportado</h2>
+      <p class="hint">En Wialon: Herramientas → Importar/Exportar → Exportar a archivo, elegí el recurso y marcá <b>Remolques</b>.</p>
+      <div class="row">
+        <label class="filebtn">Elegir archivo .wlp<input type="file" id="wlpfile" accept=".wlp,.json,.zip"></label>
+        <span class="hint" id="wlpname"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2><span class="step">PASO 2</span>Revisar y descargar</h2>
+      <div class="status" id="wlpsummary"></div>
+      <div class="tablewrap"><table id="wlppreview"></table></div>
+      <div class="row">
+        <button class="primary" id="xlsdl" disabled>Descargar Excel</button>
+        <button class="ghost" id="xlscopy" disabled>Copiar tabla</button>
+        <span class="hint" id="xlsname"></span>
+      </div>
+      <p class="msg" id="xlsmsg" role="status"></p>
+    </div>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const HEX = /^[0-9a-f]{16}$/i;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const EXAMPLE = [['97','0000000000000a01'],['98','0000000000000a02'],['99','0000000000000a03']];
+
+// ---- descargas ----
+function offer(filename, data, msgEl) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data]));
+  a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  msgEl.className = 'msg ok'; msgEl.textContent = `Descargado: ${filename}`;
+}
+
+// ---- pestañas ----
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => {
+    const on = x === t; x.setAttribute('aria-selected', on);
+    $(x.getAttribute('aria-controls')).hidden = !on;
+  });
+});
+
+// ---- Crear WLP ----
+let rows = [];
+function parse(text) {
+  const out = [];
+  for (const line of text.split(/\r?\n/)) {
+    const c = line.trim().split(/[\t;,]+|\s+/).filter(Boolean);
+    if (c.length < 2) continue;
+    const name = c[0], key = c[1].toLowerCase();
+    if (!out.length && !/^[0-9a-f]+$/i.test(key)) continue; // fila de títulos
+    out.push({ name, key });
+  }
+  return out;
+}
+function fileName() {
+  const a = rows[0].name, b = rows[rows.length - 1].name;
+  return `remolques_${a === b ? a : a + '-' + b}`.replace(/[\\/:*?"<>|\s]/g, '_');
+}
+function render() {
+  rows = parse($('input').value);
+  const prefix = $('prefix').value;
+  const head = '<tr><th>#</th><th>Nombre</th><th>Key</th><th>Observación</th></tr>';
+  if (!rows.length) {
+    $('preview').innerHTML = head + EXAMPLE.map((r, i) =>
+      `<tr class="example"><td class="num">${i+1}</td><td>${esc(prefix + r[0])}</td><td class="mono">${r[1]}</td><td>ejemplo</td></tr>`).join('');
+    $('summary').innerHTML = '<span class="pill muted">ejemplo</span> Así se va a ver. Cargá o pegá tus datos en el paso 1.';
+    $('dl').disabled = true; $('fname').textContent = '';
+    return;
+  }
+  const kc = {}, nc = {};
+  rows.forEach(r => { kc[r.key] = (kc[r.key] || 0) + 1; nc[r.name] = (nc[r.name] || 0) + 1; });
+  let bad = 0;
+  $('preview').innerHTML = head + rows.map((r, i) => {
+    const p = [];
+    if (!HEX.test(r.key)) p.push('key inválida');
+    if (kc[r.key] > 1) p.push('key repetida');
+    if (nc[r.name] > 1) p.push('nombre repetido');
+    if (p.length) bad++;
+    return `<tr><td class="num">${i+1}</td><td>${esc(prefix + r.name)}</td><td class="mono${HEX.test(r.key) ? '' : ' bad'}">${esc(r.key)}</td><td class="bad">${p.join(', ')}</td></tr>`;
+  }).join('');
+  $('summary').innerHTML = bad
+    ? `<span class="pill err">${bad} con problemas</span> ${rows.length} remolques. Corregí las filas marcadas para poder descargar.`
+    : `<span class="pill ok">listo</span> ${rows.length} remolques sin problemas.`;
+  $('dl').disabled = bad > 0;
+  $('fname').textContent = fileName() + '.wlp';
+}
+function buildWlp() {
+  const base = 100000 + Math.floor(Date.now() / 1000) % 800000;
+  const prefix = $('prefix').value;
+  return { type: 'avl_resource', version: 'b4', mu: 0, trailers: rows.map((r, i) => ({
+    id: base + i, n: prefix + r.name, c: r.key,
+    jp: { 'Centro de Costo': $('cc').value, 'Código Interno': '', 'Matricula': '', 'P/A': $('pa').value,
+          'Tarjeta': $('tarjeta').checked ? r.name : '', 'Área de Negocio': $('area').value },
+    ej: {}, pwd: '', ds: '', p: '', r: 0, f: 6, ck: 0 })) };
+}
+$('dl').onclick = async () => {
+  offer(fileName() + '.wlp', new Blob([JSON.stringify(buildWlp())], { type: 'application/json' }), $('dlmsg'));
+};
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    if (/\.xlsx?$/i.test(f.name)) {
+      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+      const data = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false });
+      $('input').value = data.filter(r => r.length).map(r => r.join('\t')).join('\n');
+    } else {
+      $('input').value = await f.text();
+    }
+  } catch { $('summary').innerHTML = '<span class="pill err">error</span> No se pudo leer el archivo.'; return; }
+  e.target.value = '';
+  render();
+};
+['input','prefix','cc','pa','area','tarjeta'].forEach(id => $(id).addEventListener('input', render));
+render();
+
+// ---- WLP a Excel ----
+let wlpRows = [], wlpBase = '';
+const WLP_HEAD = '<tr><th>#</th><th>Nombre</th><th>Key</th></tr>';
+function renderWlp() {
+  const tbl = $('wlppreview');
+  if (!wlpRows.length) {
+    tbl.innerHTML = WLP_HEAD + EXAMPLE.map((r, i) => `<tr class="example"><td class="num">${i+1}</td><td>${r[0]}</td><td class="mono">${r[1]}</td></tr>`).join('');
+    return;
+  }
+  tbl.innerHTML = WLP_HEAD + wlpRows.map((r, i) =>
+    `<tr><td class="num">${i+1}</td><td>${esc(r.name)}</td><td class="mono">${r.key ? esc(r.key) : '<span class="bad">sin key</span>'}</td></tr>`).join('');
+}
+$('wlpsummary').innerHTML = '<span class="pill muted">ejemplo</span> Subí un WLP para ver sus remolques.';
+renderWlp();
+
+$('wlpfile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  e.target.value = '';
+  $('wlpname').textContent = f.name; $('xlsmsg').textContent = '';
+  wlpBase = f.name.replace(/\.[^.]+$/, '');
+  let text;
+  try {
+    if (/\.zip$/i.test(f.name)) {
+      const z = await JSZip.loadAsync(await f.arrayBuffer());
+      const entry = Object.values(z.files).find(x => /\.wlp$/i.test(x.name));
+      if (!entry) throw 0;
+      text = await entry.async('string');
+    } else text = await f.text();
+    const data = JSON.parse(text);
+    wlpRows = (data.trailers || []).map(t => ({ name: String(t.n || ''), key: String(t.c || '') }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true }));
+  } catch {
+    wlpRows = [];
+    $('wlpsummary').innerHTML = '<span class="pill err">error</span> El archivo no es un WLP válido.';
+    $('xlsdl').disabled = true; $('xlsname').textContent = ''; renderWlp(); return;
+  }
+  const sinKey = wlpRows.filter(r => !r.key).length;
+  $('wlpsummary').innerHTML = !wlpRows.length
+    ? '<span class="pill err">sin remolques</span> El archivo no trae remolques. Al exportar, marcá "Remolques".'
+    : sinKey ? `<span class="pill warn">${sinKey} sin key</span> ${wlpRows.length} remolques.` : `<span class="pill ok">listo</span> ${wlpRows.length} remolques.`;
+  $('xlsdl').disabled = $('xlscopy').disabled = !wlpRows.length;
+  $('xlsname').textContent = wlpRows.length ? `${wlpBase} - remolques.xlsx` : '';
+  renderWlp();
+};
+$('xlscopy').onclick = () => {
+  const tsv = 'Nombre\tKey\n' + wlpRows.map(r => `${r.name}\t${r.key}`).join('\n');
+  const m = $('xlsmsg');
+  navigator.clipboard.writeText(tsv).then(
+    () => { m.className = 'msg ok'; m.textContent = `Copiados ${wlpRows.length} remolques. Pegalos en Excel con Ctrl+V. Antes, poné la columna B en formato Texto para que las keys no cambien.`; },
+    () => { m.className = 'msg err'; m.textContent = 'No se pudo copiar en esta vista. Seleccioná la tabla con el mouse y copiala.'; });
+};
+$('xlsdl').onclick = () => {
+  const ws = XLSX.utils.aoa_to_sheet([['Nombre', 'Key'], ...wlpRows.map(r => [r.name, r.key])]);
+  ws['!cols'] = [{ wch: 32 }, { wch: 20 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Remolques');
+  const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  offer(`${wlpBase} - remolques.xlsx`, new Blob([buf]), $('xlsmsg'));
+};
+</script>
+
+</html>
